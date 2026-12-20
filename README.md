@@ -1,36 +1,58 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Job Search Dashboard
 
-## Getting Started
+A small dashboard for my job search. An n8n pipeline scrapes and scores job postings and writes them
+to a Google Sheet; I track my applications in the same sheet. This app reads the sheet and shows:
 
-First, run the development server:
+- **Job feed:** scored postings, breakdown by role archetype, filterable table with the pipeline's reasoning.
+- **Tracker:** applications per week, response and interview rates, results by resume version, follow-ups due.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```
+n8n (scrape → score → dedupe) ──▶ Google Sheets ──▶ Next.js on Vercel
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Anonymous visitors see **fictional demo data**. Signing in with an allow-listed Google account shows
+the live sheet. The sheet is read server-side with a read-only service account; nothing is written back.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+**Stack:** Next.js 16 (App Router, Cache Components), Tailwind CSS v4, Recharts, Auth.js v5,
+Google Sheets API.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Local setup
 
-## Learn More
+```bash
+npm install
+cp .env.example .env.local   # fill in the values below
+npm run dev
+```
 
-To learn more about Next.js, take a look at the following resources:
+Without any env vars the app runs in demo mode.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### 1. Service account (reads the sheet)
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+1. In [Google Cloud Console](https://console.cloud.google.com/), create a project and enable the **Google Sheets API**.
+2. IAM & Admin → Service Accounts → create one (no roles needed) → Keys → Add key → JSON.
+3. From the JSON, set `GOOGLE_SERVICE_ACCOUNT_EMAIL` (`client_email`) and `GOOGLE_PRIVATE_KEY` (`private_key`, in quotes, keeping the `\n`).
+4. Share the Google Sheet with the service account email as **Viewer**.
+5. Set `GOOGLE_SHEET_ID` to the ID in the sheet URL (`/spreadsheets/d/<ID>/edit`).
 
-## Deploy on Vercel
+The sheet needs a `Feed` and a `Tracker` tab with headers in row 1. Columns are matched by header
+name (case-insensitive), so order doesn't matter. Override the ranges with `FEED_RANGE` / `TRACKER_RANGE`.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+### 2. Google sign-in (owner login)
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. APIs & Services → OAuth consent screen: configure it (External, testing mode is fine; add yourself as a test user).
+2. Credentials → Create OAuth client ID → **Web application**, with authorized redirect URIs:
+   - `http://localhost:3000/api/auth/callback/google`
+   - `https://<your-app>.vercel.app/api/auth/callback/google`
+3. Set `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET`.
+4. Run `npx auth secret` to generate `AUTH_SECRET`.
+5. Set `ALLOWED_EMAILS` to a comma-separated list of accounts allowed to see live data.
+   Any other account is refused at sign-in.
+
+## Deploy to Vercel
+
+1. Push the repo to GitHub.
+2. In Vercel, import the repository (framework preset: Next.js).
+3. Add every variable from `.env.example` under Project → Settings → Environment Variables.
+4. Deploy, then add the production callback URL to the OAuth client if you haven't yet.
+
+Sheet data is cached for a few minutes, so edits show up shortly after, not instantly.
