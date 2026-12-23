@@ -14,8 +14,9 @@ function iso(y: number, m: number, d: number): string | null {
 
 /**
  * Parses the date formats that show up in the sheet:
- * 2026-06-18, 2026-06-18T10:00..., 18 Jun 2026, Jun 18 2026, 18/06/2026, 18.06.2026.
- * Day-first for numeric dates (European convention).
+ * 2026-06-18, 2026-06-18T10:00..., 18 Jun 2026, Jun 18 2026, 6/18/2026, 18.06.2026.
+ * Slash dates are month-first (US sheet locale) unless the first number can only be
+ * a day; dotted and dashed ones are day-first.
  */
 export function parseDate(raw: unknown): string | null {
   const s = String(raw ?? "").trim();
@@ -24,10 +25,11 @@ export function parseDate(raw: unknown): string | null {
   let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
   if (m) return iso(+m[1], +m[2], +m[3]);
 
-  m = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})$/);
+  m = s.match(/^(\d{1,2})([./-])(\d{1,2})[./-](\d{2,4})$/);
   if (m) {
-    const y = +m[3] < 100 ? 2000 + +m[3] : +m[3];
-    return iso(y, +m[2], +m[1]);
+    const y = +m[4] < 100 ? 2000 + +m[4] : +m[4];
+    const monthFirst = m[2] === "/" && +m[1] <= 12;
+    return monthFirst ? iso(y, +m[1], +m[3]) : iso(y, +m[3], +m[1]);
   }
 
   m = s.match(/^(\d{1,2})\.?\s+([A-Za-z]{3,})\.?,?\s+(\d{4})$/);
@@ -37,6 +39,22 @@ export function parseDate(raw: unknown): string | null {
   if (m) return iso(+m[3], MONTHS[m[1].slice(0, 3).toLowerCase()] ?? 0, +m[2]);
 
   return null;
+}
+
+/**
+ * Follow-up dates often have no year ("18 Jun"). Those resolve to the first
+ * matching date on or after the application date.
+ */
+export function parseFollowUp(raw: unknown, applied: string | null): string | null {
+  const full = parseDate(raw);
+  if (full || !applied) return full;
+
+  const s = String(raw ?? "").trim();
+  if (!/^\d{1,2}\.?\s+[A-Za-z]{3,}\.?$/.test(s)) return null;
+
+  const year = +applied.slice(0, 4);
+  const sameYear = parseDate(`${s} ${year}`);
+  return sameYear && sameYear < applied ? parseDate(`${s} ${year + 1}`) : sameYear;
 }
 
 const num = (v: unknown): number | null => {
@@ -89,17 +107,18 @@ export function toApplications(values: unknown[][]): Application[] {
     .filter((r) => r["position"] || r["company"])
     .map((r) => {
       const interviewRaw = r["interview?"] ?? "";
+      const applied = parseDate(r["applied"]);
       return {
         position: r["position"] ?? "",
         company: r["company"] ?? "",
         resumeVersion: r["resume version"] || "—",
         coverLetter: r["cover letter sent"] ?? "",
         salary: r["salary"] ?? "",
-        applied: parseDate(r["applied"]),
+        applied,
         status: r["status"] || "Applied",
         // Any non-"no" entry (Yes, a date, "Round 1"...) counts as an interview.
         interview: interviewRaw !== "" && !/^(no|n|false|-|n\/a)$/i.test(interviewRaw),
-        followUp: parseDate(r["follow-up"]),
+        followUp: parseFollowUp(r["follow-up"], applied),
         followUpSent: yes(r["follow-up sent?"]),
         notes: r["notes"] ?? "",
         source: r["source"] ?? "",

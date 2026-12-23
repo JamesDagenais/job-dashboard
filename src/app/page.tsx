@@ -20,7 +20,6 @@ async function FeedView() {
 
   const scores = rows.map((j) => j.score).filter((s): s is number => s !== null);
   const avgScore = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
-  const noGerman = rows.filter((j) => j.german === "none").length;
   const entry = rows.filter((j) => j.entryFriendly).length;
 
   const byArchetype = new Map<string, number>();
@@ -32,10 +31,9 @@ async function FeedView() {
   return (
     <>
       <SourceBanner source={source} error={error} />
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <StatTile label="Jobs in feed" value={String(rows.length)} />
         <StatTile label="Average score" value={avgScore === null ? "–" : String(avgScore)} />
-        <StatTile label="No German needed" value={pct(noGerman, rows.length)} hint={`${noGerman} jobs`} />
         <StatTile label="Entry-friendly" value={pct(entry, rows.length)} hint={`${entry} jobs`} />
       </div>
       <Card title="Jobs by archetype" className="mt-4">
